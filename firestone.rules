@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Perfiles de usuario: cada usuario solo puede leer y modificar su propio documento
+    match /usuarios/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Personajes: lectura autenticada; creación, edición y borrado exclusivos del propietario
+    match /personajes/{personajeId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+                    && request.resource.data.idUsuario == request.auth.uid;
+      allow update, delete: if request.auth != null
+                            && resource.data.idUsuario == request.auth.uid;
+    }
+
+    // Partidas: lectura y actualización en combate para usuarios autenticados;
+    // creación validando que el idMaster coincida con el usuario; borrado exclusivo del Máster
+    match /partidas/{partidaId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+                    && request.resource.data.idMaster == request.auth.uid;
+      allow update: if request.auth != null;
+      allow delete: if request.auth != null
+                    && resource.data.idMaster == request.auth.uid;
+    }
+  }
+}
