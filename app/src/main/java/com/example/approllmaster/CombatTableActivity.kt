@@ -15,6 +15,7 @@ import com.example.approllmaster.repository.AuthRepository
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlin.random.Random
+import android.media.MediaPlayer
 
 class CombatTableActivity : AppCompatActivity() {
 
@@ -35,6 +36,8 @@ class CombatTableActivity : AppCompatActivity() {
     private var estadoActual: String = "ESPERA"
     private var turnoActualIndex: Int = 0
     private var ultimoTimestampTiradaVisto: Long = System.currentTimeMillis()
+    private var ultimoTimestampSonidoVisto: Long = System.currentTimeMillis()
+    private var mediaPlayerEfecto: MediaPlayer? = null
     private var escenarioActual: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,19 +64,20 @@ class CombatTableActivity : AppCompatActivity() {
         })
 
         // La cuadrícula 2x2 de sonidos solo es visible para el Máster
+        // La cuadrícula 2x2 de sonidos solo es visible para el Máster
         if (rolUsuario == "MASTER") {
             binding.layoutSonidosMaster.visibility = View.VISIBLE
             binding.btnSonidoEspadas.setOnClickListener {
-                reproducirSonidoEfecto(ToneGenerator.TONE_PROP_BEEP2, "Choque de Espadas")
+                lanzarSonidoSincronizado("ESPADAS", "Choque de Espadas")
             }
             binding.btnSonidoHechizo.setOnClickListener {
-                reproducirSonidoEfecto(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, "Bola de Fuego / Hechizo")
+                lanzarSonidoSincronizado("HECHIZO", "Bola de Fuego / Hechizo")
             }
             binding.btnSonidoRugido.setOnClickListener {
-                reproducirSonidoEfecto(ToneGenerator.TONE_CDMA_LOW_L, "Rugido de Monstruo")
+                lanzarSonidoSincronizado("RUGIDO", "Rugido de Monstruo")
             }
             binding.btnSonidoVictoria.setOnClickListener {
-                reproducirSonidoEfecto(ToneGenerator.TONE_PROP_ACK, "Fanfarria de Victoria")
+                lanzarSonidoSincronizado("VICTORIA", "Fanfarria de Victoria")
             }
         }
 
@@ -185,6 +189,13 @@ class CombatTableActivity : AppCompatActivity() {
                     val valorDado = (snapshot.getLong("ultimaTiradaValor") ?: 10L).toInt()
                     val resumenDado = snapshot.getString("ultimaTiradaResumen") ?: ""
                     mostrarAnimacionDadoD20(atacanteDado, valorDado, resumenDado)
+                }
+                // Comprobamos si el Máster ha lanzado un efecto sonoro en la sala
+                val sonidoTimestamp = snapshot.getLong("ultimoSonidoTimestamp") ?: 0L
+                if (sonidoTimestamp > ultimoTimestampSonidoVisto) {
+                    ultimoTimestampSonidoVisto = sonidoTimestamp
+                    val tipoSonido = snapshot.getString("ultimoSonidoTipo") ?: ""
+                    reproducirEfectoLocal(tipoSonido)
                 }
 
                 actualizarInterfazSegunEstadoYTurno()
@@ -539,13 +550,40 @@ class CombatTableActivity : AppCompatActivity() {
         return (indiceActual + 1) % total
     }
 
-    private fun reproducirSonidoEfecto(tipoTono: Int, nombreEfecto: String) {
+    private fun lanzarSonidoSincronizado(claveSonido: String, nombreEfecto: String) {
+        if (idPartida.isEmpty()) return
+        Toast.makeText(this, "Efecto sonoro: $nombreEfecto", Toast.LENGTH_SHORT).show()
+
+        db.collection("partidas").document(idPartida)
+            .update(
+                "ultimoSonidoTipo", claveSonido,
+                "ultimoSonidoTimestamp", System.currentTimeMillis()
+            )
+    }
+
+    private fun reproducirEfectoLocal(claveSonido: String) {
+        val resAudio = when (claveSonido) {
+            "ESPADAS" -> R.raw.sonido_espadas
+            "HECHIZO" -> R.raw.sonido_hechizo
+            "RUGIDO" -> R.raw.sonido_rugido
+            "VICTORIA" -> R.raw.sonido_victoria
+            else -> return
+        }
+
         try {
-            val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
-            toneGen.startTone(tipoTono, 450)
-            Toast.makeText(this, "Reproduciendo: $nombreEfecto", Toast.LENGTH_SHORT).show()
+            // Liberamos cualquier reproducción anterior antes de iniciar una nueva
+            mediaPlayerEfecto?.release()
+            mediaPlayerEfecto = MediaPlayer.create(this, resAudio)?.apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    if (mediaPlayerEfecto == mp) {
+                        mediaPlayerEfecto = null
+                    }
+                }
+                start()
+            }
         } catch (e: Exception) {
-            Toast.makeText(this, "Sonido: $nombreEfecto", Toast.LENGTH_SHORT).show()
+            e.printStackTrace()
         }
     }
 
@@ -621,5 +659,7 @@ class CombatTableActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         listenerPartida?.remove()
+        mediaPlayerEfecto?.release()
+        mediaPlayerEfecto = null
     }
 }
