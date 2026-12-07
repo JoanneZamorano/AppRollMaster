@@ -140,40 +140,60 @@ class CreateGameActivity : AppCompatActivity() {
             }
     }
 
+    private fun generarCodigoUnico(onCodigoListo: (String) -> Unit) {
+        val caracteres = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Sin O/0 ni I/1 para evitar confusiones
+        val codigoCandidato = (1..6).map { caracteres.random() }.joinToString("")
+
+        db.collection("partidas")
+            .whereEqualTo("codigoSala", codigoCandidato)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                if (snapshot.isEmpty) {
+                    onCodigoListo(codigoCandidato)
+                } else {
+                    generarCodigoUnico(onCodigoListo)
+                }
+            }
+            .addOnFailureListener {
+                onCodigoListo(codigoCandidato)
+            }
+    }
+
     private fun crearSalaMaster(nombre: String, escenario: String) {
         val userId = auth.currentUser?.uid ?: return
         mostrarCarga(true)
 
-        val pinAleatorio = "ROLL${Random.nextInt(10, 99)}"
-        val docRef = db.collection("partidas").document()
+        generarCodigoUnico { pinUnico ->
+            val docRef = db.collection("partidas").document()
 
-        val nuevaPartida = Partida(
-            idPartida = docRef.id,
-            nombrePartida = nombre,
-            codigoSala = pinAleatorio,
-            idMaster = userId,
-            estado = "ESPERA",
-            escenario = escenario
-        )
+            val nuevaPartida = Partida(
+                idPartida = docRef.id,
+                nombrePartida = nombre,
+                codigoSala = pinUnico,
+                idMaster = userId,
+                estado = "ESPERA",
+                escenario = escenario
+            )
 
-        docRef.set(nuevaPartida)
-            .addOnSuccessListener {
-                mostrarCarga(false)
-                Toast.makeText(this, "Sala $pinAleatorio creada", Toast.LENGTH_SHORT).show()
+            docRef.set(nuevaPartida)
+                .addOnSuccessListener {
+                    mostrarCarga(false)
+                    Toast.makeText(this, "Sala $pinUnico creada", Toast.LENGTH_SHORT).show()
 
-                val intent = Intent(this, SelectMonstersActivity::class.java).apply {
-                    putExtra("ID_PARTIDA", docRef.id)
-                    putExtra("CODIGO_SALA", pinAleatorio)
-                    putExtra("NOMBRE_PARTIDA", nombre)
-                    putExtra("ESCENARIO", escenario)
+                    val intent = Intent(this, SelectMonstersActivity::class.java).apply {
+                        putExtra("ID_PARTIDA", docRef.id)
+                        putExtra("CODIGO_SALA", pinUnico)
+                        putExtra("NOMBRE_PARTIDA", nombre)
+                        putExtra("ESCENARIO", escenario)
+                    }
+                    startActivity(intent)
+                    finish()
                 }
-                startActivity(intent)
-                finish()
-            }
-            .addOnFailureListener { e ->
-                mostrarCarga(false)
-                Toast.makeText(this, "Error al crear sala: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+                .addOnFailureListener { e ->
+                    mostrarCarga(false)
+                    Toast.makeText(this, "Error al crear sala: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+        }
     }
 
     private fun mostrarCarga(cargando: Boolean) {
